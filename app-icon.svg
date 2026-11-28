@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#18191c"/>
+  <!-- Ящик без скруглений: крышка и короб, на коробе — ярлык. -->
+  <rect x="176" y="232" width="672" height="152" fill="#5aa9ff"/>
+  <rect x="216" y="404" width="592" height="388" fill="#2b3b52"/>
+  <rect x="216" y="404" width="592" height="388" fill="none" stroke="#5aa9ff" stroke-width="40"/>
+  <rect x="412" y="476" width="200" height="72" fill="#5aa9ff"/>
+</svg>

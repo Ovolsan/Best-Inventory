@@ -1,0 +1,47 @@
+[package]
+name = "best-inventory"
+version = "0.1.0"
+description = "Best Inventory — домашний инвентарь с синхронизацией по локальной сети"
+edition = "2021"
+
+[lib]
+name = "best_inventory_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# База данных: SQLite собирается вместе с программой (одинаково на Windows и Android).
+rusqlite = { version = "0.37", features = ["bundled"] }
+uuid = { version = "1", features = ["v4", "v5"] }
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+base64 = "0.22"
+# Синхронизация по локальной сети: маленький HTTP-сервер, клиент без TLS, адреса сетевых карт.
+tiny_http = "0.12"
+ureq = { version = "2", default-features = false, features = ["json"] }
+if-addrs = "0.13"
+# Миниатюры фотографий.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# Импорт резервной копии Home Organizer прямо из .tar.
+tar = "0.4"
+
+# Декодирование JPEG в отладочной сборке иначе слишком медленное.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+# Размер, положение и развёрнутость окна между запусками (только Windows/ПК).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-window-state = "2"

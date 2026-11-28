@@ -1,0 +1,24 @@
+{
+  "name": "best-inventory",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Best Inventory — домашний инвентарь для Windows и Android с синхронизацией по локальной сети",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@google/genai": "^3.6.1",
+    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/plugin-dialog": "^2.8.3",
+    "lucide": "0.500.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4",
+    "vite": "^7.1.0"
+  }
+}
