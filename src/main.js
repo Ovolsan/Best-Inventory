@@ -1511,6 +1511,10 @@ function openSettings() {
     return el('label', { class: 'check-row' }, cb, label);
   }));
 
+  const statusCb = el('input', { class: 'check', type: 'checkbox' });
+  statusCb.checked = lsGet('hideStatusBar', false);
+  statusCb.addEventListener('change', () => { lsSet('hideStatusBar', statusCb.checked); applyStatusBar(); });
+
   const body = el('div', { class: 'settings' },
         el('div', { class: 'block' },
           el('div', { class: 'section-label' }, 'Это устройство'),
@@ -1544,6 +1548,9 @@ function openSettings() {
       aiHint),
     el('div', { class: 'block' }, el('div', { class: 'section-label' }, 'Поля карточки'), fieldsBox,
       el('div', { class: 'hint' }, 'Снятые поля не показываются в карточке на этом устройстве; записанные в них значения сохраняются.')),
+    isAndroid ? el('div', { class: 'block' }, el('div', { class: 'section-label' }, 'Экран'),
+      el('label', { class: 'kv check-row' }, statusCb, 'Скрывать строку состояния'),
+      el('div', { class: 'hint' }, 'Часы и значки скрыты, пока открыта программа; показать их — свайп сверху вниз. Программа занимает и место под камерой.')) : null,
     el('div', { class: 'block' }, el('div', { class: 'section-label' }, 'Теги'), tagsBox));
 
   const dlg = dialog('Настройки', body, [
@@ -1570,6 +1577,11 @@ async function pollStatus() {
 
 // ---------- Запуск ----------
 
+/** Android: скрыть или показать строку состояния по настройке (мост из MainActivity.kt). */
+function applyStatusBar() {
+  try { window.BiAndroid?.setStatusBarHidden(!!lsGet('hideStatusBar', false)); } catch { /* старая сборка без моста */ }
+}
+
 /** Вернуть фокус окну и списку после «Назад»: колесо мыши сразу листает список. */
 function refocus() {
   if (!isTauri || isAndroid) return;
@@ -1589,6 +1601,7 @@ async function start() {
     return;
   }
   if (lsGet('sideHidden', false)) document.body.classList.add('side-hidden');
+  if (isAndroid) applyStatusBar();
   history.replaceState({ view: S.view }, '');
   renderDetail();
   try { S.ai = await invoke('get_ai'); } catch { /* без настроек распознавания */ }

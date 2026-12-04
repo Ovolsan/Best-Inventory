@@ -5,14 +5,21 @@ import android.graphics.Color
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : TauriActivity() {
   // Без этой блокировки часть телефонов отбрасывает широковещательные пакеты Wi-Fi,
   // и устройства Best Inventory не находят друг друга.
   private var multicastLock: WifiManager.MulticastLock? = null
+
+  // Строка состояния скрыта (настройка «Скрывать строку состояния»): часы и значки — свайпом сверху.
+  @Volatile private var statusHidden = false
+  private var webViewRef: WebView? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -29,6 +36,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onWebViewCreate(webView: WebView) {
+    webViewRef = webView
     // Масштаб двумя пальцами — только у просмотра фото (его делает сама программа), не у всего окна.
     webView.settings.setSupportZoom(false)
     webView.settings.builtInZoomControls = false
@@ -37,19 +45,47 @@ class MainActivity : TauriActivity() {
     // С Android 15 окно всегда рисуется «от края до края», и на Android 16 это не отключить:
     // строка состояния, кнопки навигации, вырез камеры и клавиатура ложатся поверх страницы.
     // Отодвигаем WebView от них полями, тогда страница целиком в видимой части экрана.
+    // Когда строка состояния скрыта, сверху отступа нет: страница занимает и место выреза камеры.
     ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
       val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+      val top = if (statusHidden) 0 else bars.top
       (v.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
         val bottom = maxOf(bars.bottom, ime.bottom)
-        if (lp.leftMargin != bars.left || lp.topMargin != bars.top || lp.rightMargin != bars.right || lp.bottomMargin != bottom) {
-          lp.setMargins(bars.left, bars.top, bars.right, bottom)
+        if (lp.leftMargin != bars.left || lp.topMargin != top || lp.rightMargin != bars.right || lp.bottomMargin != bottom) {
+          lp.setMargins(bars.left, top, bars.right, bottom)
           v.layoutParams = lp
         }
       }
       WindowInsetsCompat.CONSUMED
     }
     ViewCompat.requestApplyInsets(webView)
+
+    // Мост для настройки в интерфейсе: window.BiAndroid.setStatusBarHidden(true/false).
+    webView.addJavascriptInterface(object {
+      @JavascriptInterface
+      fun setStatusBarHidden(hidden: Boolean) {
+        runOnUiThread { applyStatusBar(hidden) }
+      }
+    }, "BiAndroid")
+  }
+
+  private fun applyStatusBar(hidden: Boolean) {
+    statusHidden = hidden
+    val c = WindowCompat.getInsetsController(window, window.decorView)
+    if (hidden) {
+      c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      c.hide(WindowInsetsCompat.Type.statusBars())
+    } else {
+      c.show(WindowInsetsCompat.Type.statusBars())
+    }
+    webViewRef?.let { ViewCompat.requestApplyInsets(it) }
+  }
+
+  // После возврата из другой программы система может снова показать строку — прячем заново.
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus && statusHidden) applyStatusBar(true)
   }
 
   override fun onDestroy() {
