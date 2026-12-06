@@ -10,7 +10,9 @@ const CHECKED_KEY = 'bi.update-checked';
 const SKIP_KEY = 'bi.update-skip';
 export const AUTO_KEY = 'bi.update-auto';
 
-export const APP_VERSION = pkg.version;
+// Метка выпуска, если в один день выходит второй выпуск («20261206-2»): номер версии программы
+// (2026.12.6) у них общий, а сравнивать с GitHub нужно точную метку.
+export const APP_VERSION = pkg.releaseTag || pkg.version;
 
 /**
  * Версия как список чисел. «2026.12.6», метка выпуска «20261206» и «20261206-2»

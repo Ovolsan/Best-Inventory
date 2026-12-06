@@ -227,7 +227,7 @@ textarea.inp { height: auto; min-height: 64px; padding: 6px 8px; resize: vertica
 .dlg-title { flex: 1; font-size: 15px; font-weight: 600; }
 .dialog-text { white-space: pre-wrap; line-height: 1.5; }
 .dlg-body { overflow-y: auto; padding: 10px 12px; color: var(--dialog-text); }
-.dlg-actions { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.dlg-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
 .btn { height: 32px; padding: 0 14px; border: 1px solid var(--button-border); background: var(--btn-hover); color: var(--text); font-size: 13px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .btn:hover { background: var(--button-hover); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }

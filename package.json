@@ -2,6 +2,7 @@
   "name": "best-inventory",
   "private": true,
   "version": "2026.12.6",
+  "releaseTag": "20261206-2",
   "description": "Best Inventory — домашний инвентарь для Windows и Android с синхронизацией по локальной сети",
   "type": "module",
   "scripts": {
