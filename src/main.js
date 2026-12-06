@@ -11,6 +11,7 @@ import {
   House, ArrowUp, Star, Download, Boxes, Check, WandSparkles, CheckCheck, ClipboardPaste,
 } from 'lucide';
 import { recognize, aiError, lmstudioModels, openrouterFreeVision } from './ai.js';
+import { checkForUpdates, versionLabel, APP_VERSION, autoCheck, setAutoCheck } from './updater.js';
 
 const ICONS = {
   Plus, Search, RefreshCw, Settings2, Minus, Square, Copy, X, Folder, Package, ChevronRight, ChevronDown, ChevronLeft,
@@ -1319,6 +1320,21 @@ function dialog(title, body, actions = [], cls = '') {
   return { close, root: ov };
 }
 
+/** Окно с выбором из нескольких кнопок; закрытие крестиком или «Назад» — null. */
+function choiceDialog({ title, text, buttons }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; dlg.close(); resolve(v); };
+    const dlg = dialog(title, el('div', { class: 'dialog-text' }, text),
+      buttons.map((b) => el('button', { class: 'btn' + (b.primary ? ' primary' : ''), onClick: () => finish(b.value) }, b.label)), 'narrow');
+    const close = dlg.root.closeOverlay;
+    dlg.root.closeOverlay = () => { close(); if (!done) { done = true; resolve(null); } };
+    const obs = new MutationObserver(() => { if (!dlg.root.isConnected) { obs.disconnect(); if (!done) { done = true; resolve(null); } } });
+    obs.observe(document.body, { childList: true });
+  });
+}
+const updateUi = { toast, choice: choiceDialog, isAndroid };
+
 function confirmDelete() {
   const c = S.cur;
   if (!c?.id) return;
@@ -1511,6 +1527,9 @@ function openSettings() {
     return el('label', { class: 'check-row' }, cb, label);
   }));
 
+  const updCb = el('input', { class: 'check', type: 'checkbox' });
+  updCb.checked = autoCheck();
+  updCb.addEventListener('change', () => setAutoCheck(updCb.checked));
   const statusCb = el('input', { class: 'check', type: 'checkbox' });
   statusCb.checked = lsGet('hideStatusBar', false);
   statusCb.addEventListener('change', () => { lsSet('hideStatusBar', statusCb.checked); applyStatusBar(); });
@@ -1548,6 +1567,11 @@ function openSettings() {
       aiHint),
     el('div', { class: 'block' }, el('div', { class: 'section-label' }, 'Поля карточки'), fieldsBox,
       el('div', { class: 'hint' }, 'Снятые поля не показываются в карточке на этом устройстве; записанные в них значения сохраняются.')),
+    el('div', { class: 'block' }, el('div', { class: 'section-label' }, 'Обновления'),
+      el('div', { class: 'kv' }, el('span', { class: 'mono' }, `Версия ${versionLabel(APP_VERSION)}`),
+        el('button', { class: 'btn small', onClick: () => checkForUpdates(updateUi, { manual: true }) }, icon('RefreshCw', 14), 'Проверить обновления')),
+      el('label', { class: 'kv check-row' }, updCb, 'Проверять при запуске (не чаще раза в сутки)'),
+      el('div', { class: 'hint' }, `Новые версии выходят на GitHub: github.com/Ovolsan/Best-Inventory. Программа только сообщает о них и открывает загрузку ${isAndroid ? 'APK' : 'установщика'}; данные при обновлении сохраняются.`)),
     isAndroid ? el('div', { class: 'block' }, el('div', { class: 'section-label' }, 'Экран'),
       el('label', { class: 'kv check-row' }, statusCb, 'Скрывать строку состояния'),
       el('div', { class: 'hint' }, 'Часы и значки скрыты, пока открыта программа; показать их — свайп сверху вниз. Программа занимает и место под камерой.')) : null,
@@ -1607,6 +1631,8 @@ async function start() {
   try { S.ai = await invoke('get_ai'); } catch { /* без настроек распознавания */ }
   await refresh();
   pollStatus();
+  // Проверка обновлений при запуске — не чаще раза в сутки, молча при ошибке.
+  setTimeout(() => checkForUpdates(updateUi), 3000);
 
   let dataTimer = null;
   await listen('data-changed', () => {

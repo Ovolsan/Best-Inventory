@@ -12,6 +12,7 @@
     "core:window:allow-is-maximized",
     "core:window:allow-set-focus",
     "core:webview:allow-set-webview-focus",
-    "dialog:default"
+    "dialog:default",
+    "opener:default"
   ]
 }
