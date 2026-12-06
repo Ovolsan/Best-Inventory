@@ -24,7 +24,19 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // Под строкой состояния и кнопками — цвет фона программы, а не белые полосы.
-    window.decorView.setBackgroundColor(Color.parseColor("#18191C"))
+    val bg = Color.parseColor("#18191C")
+    window.decorView.setBackgroundColor(bg)
+    // До Android 15 панели красятся сами по теме (сиреневая сверху, белая снизу) — делаем их тёмными,
+    // а значки на них светлыми. На Android 15+ эти цвета не действуют: там виден фон окна выше.
+    @Suppress("DEPRECATION")
+    run {
+      window.statusBarColor = bg
+      window.navigationBarColor = bg
+    }
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = false
+      isAppearanceLightNavigationBars = false
+    }
     try {
       val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
       multicastLock = wifi.createMulticastLock("best-inventory").apply {
