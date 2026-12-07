@@ -1,6 +1,6 @@
 [package]
 name = "best-inventory"
-version = "2026.12.6"
+version = "2026.12.7"
 description = "Best Inventory — домашний инвентарь с синхронизацией по локальной сети"
 edition = "2021"
 
@@ -32,6 +32,12 @@ if-addrs = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # Импорт резервной копии Home Organizer прямо из .tar.
 tar = "0.4"
+# Импорт и экспорт таблиц Excel (.xlsx): чтение ячеек, запись с фото; фото из чужих файлов — прямо из zip.
+calamine = "0.31"
+rust_xlsxwriter = "0.92"
+zip = { version = "7", default-features = false, features = ["deflate"] }
+# Файлы, выбранные в системном окне: на Android это content://-адреса, а не пути.
+tauri-plugin-fs = "2"
 
 # Декодирование JPEG в отладочной сборке иначе слишком медленное.
 [profile.dev.package."*"]

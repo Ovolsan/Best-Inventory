@@ -241,6 +241,8 @@ textarea.inp { height: auto; min-height: 64px; padding: 6px 8px; resize: vertica
 .block .section-label { padding-left: 0; }
 .kv { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 .kv .inp { flex: 1; }
+.kv.wrap { flex-wrap: wrap; }
+.kv-label { font-size: 12.5px; color: var(--muted); }
 .key { font: 600 16px/1 Consolas, "Cascadia Mono", monospace; letter-spacing: .08em; color: var(--text); background: var(--field); border: 1px solid var(--border-raised); height: 32px; display: flex; align-items: center; padding: 0 10px; flex: 1; user-select: all; }
 .peer { display: flex; align-items: center; gap: 8px; min-height: 40px; border-top: 1px solid var(--line); padding: 4px 0; }
 .peer:last-child { border-bottom: 1px solid var(--line); }
@@ -296,7 +298,9 @@ textarea.inp { height: auto; min-height: 64px; padding: 6px 8px; resize: vertica
 }
 @media (max-height: 520px) and (max-width: 1000px) { :root { --side-w: 190px; --detail-w: 300px; } }
 /* Узкий экран (телефон вертикально): панели выезжают поверх списка. */
-@media (max-width: 759px) {
+/* Узкий экран — телефон вертикально (или совсем узкий): панели выезжают поверх списка.
+   Телефон боком сюда не попадает, даже если он уже 760 точек: см. блок ниже. */
+@media (max-width: 759px) and (orientation: portrait), (max-width: 599px) {
   .sidebar { position: fixed; z-index: 40; top: var(--bar-h); bottom: 0; left: 0; width: min(300px, 85vw); box-shadow: 0 10px 30px #00000099; display: none; }
   body.side-open .sidebar { display: block; }
   .detail { position: fixed; z-index: 30; top: var(--bar-h); bottom: 0; left: 0; right: 0; width: auto; display: none; }
@@ -305,7 +309,17 @@ textarea.inp { height: auto; min-height: 64px; padding: 6px 8px; resize: vertica
   .cols { grid-template-columns: 1fr; }
   .clip, body.side-hidden .clip { left: 8px; right: 8px; bottom: 8px; max-width: none; }
 }
-@media (min-width: 760px) { .only-narrow { display: none !important; } }
+@media (min-width: 760px), (orientation: landscape) and (min-width: 600px) { .only-narrow { display: none !important; } }
+/* Телефон боком: список и карточка рядом, места и теги — выезжающей панелью по кнопке слева. */
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 600px) and (max-width: 900px) {
+  :root { --detail-w: 320px; }
+  .sidebar { position: fixed; z-index: 40; top: var(--bar-h); bottom: 0; left: 0; width: min(280px, 60vw); box-shadow: 0 10px 30px #00000099; display: none; }
+  body.side-open .sidebar { display: block; }
+  body.side-hidden .sidebar { display: none; }
+  body.side-open.side-hidden .sidebar { display: block; }
+  .brand, .tbtn .t { display: none; }
+  .clip, body.side-hidden .clip { left: 8px; }
+}
 
 /* Флажок без скруглений. */
 .check { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; flex: none; margin: 0; border: 1px solid var(--border-raised); background: var(--field); cursor: pointer; }
@@ -318,3 +332,31 @@ textarea.inp { height: auto; min-height: 64px; padding: 6px 8px; resize: vertica
 .seg-btn + .seg-btn { border-left: 0; }
 .seg-btn:hover { background: var(--control-hover); }
 .seg-btn.on { background: var(--btn-active); color: var(--on-active); border-color: var(--btn-active); }
+
+/* Встроенная камера: видео на весь экран, спуск справа (боком) или снизу, проверка снимка. */
+.camera { position: fixed; inset: 0; z-index: 70; background: #000; touch-action: none; }
+.camera video, .camera .cam-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.camera .cam-still { display: none; background: #000; }
+.camera.reviewing .cam-still { display: block; }
+.cam-shutter { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); width: 72px; height: 72px; border: 4px solid #fff; background: #ffffff33; padding: 0; }
+.cam-shutter:active { background: #ffffffaa; }
+.camera.reviewing .cam-shutter { display: none; }
+.cam-review { display: none; position: absolute; left: 0; right: 0; bottom: 0; padding: 10px; gap: 8px; justify-content: flex-end; flex-wrap: wrap; background: #000c; }
+.camera.reviewing .cam-review { display: flex; }
+.cam-review .btn { height: 40px; font-size: 14px; }
+.cam-close { position: absolute; top: 8px; right: 8px; background: #0008; width: 44px; height: 44px; }
+.cam-count { position: absolute; top: 14px; left: 14px; color: #fff; font-size: 13px; background: #0008; padding: 4px 8px; }
+.cam-count:empty { display: none; }
+@media (orientation: portrait) { .cam-shutter { top: auto; bottom: 28px; right: 50%; transform: translateX(50%); } }
+
+/* Расширенный поиск: кнопка у поиска и панель фильтров над списком. */
+.filter-btn { position: relative; }
+.filter-btn.on { color: var(--accent); }
+.filter-btn .badge { position: absolute; top: 1px; right: 0; min-width: 14px; height: 14px; padding: 0 3px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; }
+.filters { flex: none; max-height: 55%; overflow-y: auto; padding: 6px 10px 8px; background: var(--chrome-2); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.filters[hidden] { display: none; }
+.frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.flabel { width: 64px; flex: none; font-size: 12px; color: var(--muted); }
+.filters .seg { margin: 0; flex-wrap: wrap; }
+.filters .seg-btn { height: 26px; padding: 0 10px; }
+.filters .chips { flex: 1; min-width: 0; }

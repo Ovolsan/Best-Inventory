@@ -658,6 +658,29 @@ impl Db {
     }
 
     /// Удаляет вещь вместе со всем, что лежит внутри. Возвращает число удалённых.
+    /// Копия вещи рядом с ней: те же поля, теги и фото (файлы фото общие). Содержимое места не копируется.
+    pub fn duplicate_item(&mut self, id: &str) -> Res<String> {
+        let src = self.get_item(id)?;
+        let new_id = self.save_item(ItemIn {
+            id: None,
+            parent_id: src.parent_id.clone(),
+            name: src.name.clone(),
+            note: src.note.clone(),
+            qty: src.qty,
+            unit: src.unit.clone(),
+            price: src.price,
+            barcode: src.barcode.clone(),
+            expires: src.expires.clone(),
+            bought: src.bought.clone(),
+            warranty: src.warranty.clone(),
+            tags: src.tags.clone(),
+        })?;
+        for (pos, p) in src.photos.iter().enumerate() {
+            self.add_photo(&new_id, &p.hash, None, Some(pos as i64))?;
+        }
+        Ok(new_id)
+    }
+
     pub fn delete_item(&mut self, id: &str) -> Res<usize> {
         let parents = self.parents()?;
         let mut kids: HashMap<&str, Vec<&str>> = HashMap::new();

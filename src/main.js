@@ -4,11 +4,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import {
   createElement, Plus, Search, RefreshCw, Settings2, Minus, Square, Copy, X, Folder, Package, ChevronRight,
   ChevronDown, ChevronLeft, ImagePlus, Camera, Trash2, FolderInput, CalendarClock, LayoutGrid, List, PanelLeft,
-  House, ArrowUp, Star, Download, Boxes, Check, WandSparkles, CheckCheck, ClipboardPaste,
+  House, ArrowUp, Star, Download, Boxes, Check, WandSparkles, CheckCheck, ClipboardPaste, Upload, SlidersHorizontal,
 } from 'lucide';
 import { recognize, aiError, lmstudioModels, openrouterFreeVision } from './ai.js';
 import { checkForUpdates, versionLabel, APP_VERSION, autoCheck, setAutoCheck } from './updater.js';
@@ -16,7 +16,7 @@ import { checkForUpdates, versionLabel, APP_VERSION, autoCheck, setAutoCheck } f
 const ICONS = {
   Plus, Search, RefreshCw, Settings2, Minus, Square, Copy, X, Folder, Package, ChevronRight, ChevronDown, ChevronLeft,
   ImagePlus, Camera, Trash2, FolderInput, CalendarClock, LayoutGrid, List, PanelLeft, House, ArrowUp, Star, Download,
-  Boxes, Check, WandSparkles, CheckCheck, ClipboardPaste,
+  Boxes, Check, WandSparkles, CheckCheck, ClipboardPaste, Upload, SlidersHorizontal,
 };
 
 const isTauri = '__TAURI_INTERNALS__' in window;
@@ -24,7 +24,10 @@ const isAndroid = /Android/i.test(navigator.userAgent);
 const PHOTO_BASE = /Windows|Android/i.test(navigator.userAgent) ? 'http://photo.localhost' : 'photo://localhost';
 const purl = (kind, hash) => `${PHOTO_BASE}/${kind}/${hash}`;
 const collator = new Intl.Collator(['uk', 'ru', 'en'], { numeric: true, sensitivity: 'base' });
-const narrowMq = matchMedia('(max-width: 759px)');
+// Узкий экран — телефон вертикально: карточка вещи открывается поверх списка.
+const narrowMq = matchMedia('(max-width: 759px) and (orientation: portrait), (max-width: 599px)');
+// Боковая панель выезжает поверх (узкий экран или телефон боком), а не стоит колонкой.
+const sideMq = matchMedia('(max-width: 759px) and (orientation: portrait), (max-width: 599px), (orientation: landscape) and (max-height: 520px) and (min-width: 600px) and (max-width: 900px)');
 const TAG_COLORS = ['#5aa9ff', '#51cf66', '#fcc419', '#ff6b6b', '#cc5de8', '#ff922b', '#22b8cf', '#94d82d', '#f06595', '#9a9ba3'];
 
 // ---------- Мелочи ----------
@@ -215,6 +218,7 @@ async function refresh() {
   renderTop();
   renderSide();
   renderList();
+  if (S.filtersOpen) renderFilters();
 }
 const byName = (a, b) => collator.compare(S.items.get(a).name, S.items.get(b).name);
 /** Места (то, во что что-то вложено) — первыми. */
@@ -272,6 +276,7 @@ function renderTop() {
       el('button', { class: 'tbtn', title: 'Левая панель', onClick: toggleSide }, icon('PanelLeft')),
       el('div', { class: 'brand' }, 'Best Inventory'),
       searchBox,
+      el('button', { class: 'tbtn filter-btn', id: 'filter-btn', title: 'Фильтры поиска', onClick: toggleFilters }),
       el('div', { class: 'spacer' }),
       el('button', { class: 'tbtn primary', title: 'Добавить вещь (Ctrl+N)', onClick: () => newItem() }, icon('Plus'), el('span', { class: 't' }, 'Добавить')),
       el('button', { class: 'tbtn sync-btn', id: 'sync-btn', title: 'Синхронизировать', onClick: syncNow }, icon('RefreshCw', 18)),
@@ -280,6 +285,7 @@ function renderTop() {
     setupWindowFrame(bar);
   }
   renderSyncButton();
+  renderFilterButton();
 }
 
 // Синхронизация — по кнопке и при запуске. Иконка крутится, пока идёт обмен
@@ -316,7 +322,7 @@ function renderSyncButton() {
 }
 
 function toggleSide() {
-  if (narrowMq.matches) document.body.classList.toggle('side-open');
+  if (sideMq.matches) document.body.classList.toggle('side-open');
   else {
     document.body.classList.toggle('side-hidden');
     lsSet('sideHidden', document.body.classList.contains('side-hidden'));
@@ -340,10 +346,20 @@ function setupWindowFrame(bar) {
 
 // ---------- Левая панель ----------
 
+// Куда возвращает «Назад»: предыдущие места и разделы (своя история, без истории браузера).
+const navStack = [];
+
 function go(view, push = true) {
+  if (push) {
+    navStack.push(S.view);
+    if (navStack.length > 100) navStack.shift();
+  }
   S.view = { mode: 'place', place: null, tag: null, ...view };
   if (S.q) { S.q = ''; searchInput.value = ''; collapseSearch(); }
-  if (push) history.pushState({ view: S.view }, '');
+  // Телефон вертикально: карточка лежит поверх списка — переход к месту её закрывает.
+  if (narrowMq.matches) closeDetail();
+  // Переход к месту или разделу выходит из поиска по фильтрам.
+  if (filterCount() || S.f.sort !== 'name' || S.filtersOpen) { S.f = { ...F0 }; S.filtersOpen = false; renderFilters(); }
   document.body.classList.remove('side-open');
   renderSide();
   renderList({ top: true });
@@ -398,19 +414,137 @@ function renderSide() {
   side.scrollTop = scroll;
 }
 
+// ---------- Расширенный поиск: фильтры ----------
+
+const F0 = { scope: 'all', place: null, kind: 'any', exp: 'any', photo: 'any', tags: [], sort: 'name' };
+S.f = { ...F0 };
+S.filtersOpen = false;
+
+/** Сколько фильтров включено (сортировка не считается). */
+function filterCount() {
+  const f = S.f;
+  return (f.scope === 'here' ? 1 : 0) + (f.kind !== 'any' ? 1 : 0) + (f.exp !== 'any' ? 1 : 0)
+    + (f.photo !== 'any' ? 1 : 0) + (f.tags.length ? 1 : 0);
+}
+// Поиск — есть текст запроса, включён фильтр или выбран другой порядок (тогда — все вещи по порядку).
+const searching = () => !!S.q.trim() || filterCount() > 0 || S.f.sort !== 'name';
+
+function resetFilters() {
+  S.f = { ...F0 };
+  renderFilters();
+  renderList({ top: true });
+}
+
+/** Подходит ли вещь под фильтры (без текста запроса). */
+function passFilters(it, here) {
+  const f = S.f;
+  if (here && !here.has(it.id)) return false;
+  const cont = isContainer(it.id);
+  if (f.kind === 'item' && cont) return false;
+  if (f.kind === 'place' && !cont) return false;
+  if (f.photo === 'yes' && !it.thumb) return false;
+  if (f.photo === 'no' && it.thumb) return false;
+  if (f.exp !== 'any') {
+    const e = expInfo(it.expires);
+    if (f.exp === 'none' && e) return false;
+    if (f.exp === 'has' && !e) return false;
+    if (f.exp === 'bad' && e?.cls !== 'bad') return false;
+    if (f.exp === 'soon' && !(e && e.days >= 0 && e.days <= 30)) return false;
+  }
+  if (f.tags.length && !f.tags.some((t) => it.tags.includes(t))) return false;
+  return true;
+}
+
+/** Порядок результатов: по названию (совпадения в названии выше), по сроку или недавние. */
+function sortHits(hits, q) {
+  const s = S.f.sort;
+  if (s === 'exp') {
+    hits.sort((a, b) => {
+      const ea = S.items.get(a).expires || '9999';
+      const eb = S.items.get(b).expires || '9999';
+      return ea.localeCompare(eb) || byName(a, b);
+    });
+  } else if (s === 'upd') {
+    hits.sort((a, b) => S.items.get(b).upd - S.items.get(a).upd);
+  } else if (q) {
+    const inName = new Map(hits.map((id) => [id, S.items.get(id).name.toLowerCase().includes(q)]));
+    hits.sort((a, b) => (inName.get(b) - inName.get(a)) || byName(a, b));
+  } else hits.sort(byName);
+  return hits;
+}
+
+/** Поиск по тексту и фильтрам. */
+function searchList() {
+  const q = S.q.trim().toLowerCase();
+  const words = q ? q.split(/\s+/) : [];
+  const here = S.f.scope === 'here' && S.f.place ? descendants(S.f.place) : null;
+  const hits = [];
+  for (const it of S.items.values()) {
+    if (words.length) {
+      const hay = S.hay.get(it.id);
+      if (!words.every((w) => hay.includes(w))) continue;
+    }
+    if (passFilters(it, here)) hits.push(it.id);
+  }
+  const parts = [];
+  if (q) parts.push(`«${S.q.trim()}»`);
+  const n = filterCount();
+  if (n) parts.push(`фильтры: ${n}`);
+  if (S.f.sort !== 'name') parts.push(S.f.sort === 'exp' ? 'по сроку' : 'недавние');
+  return { ids: sortHits(hits, q), flat: true, title: `Поиск: ${parts.join(', ')}` };
+}
+
+/** Кнопка фильтров у поиска: число включённых фильтров. */
+function renderFilterButton() {
+  const b = $('filter-btn');
+  if (!b) return;
+  const n = filterCount();
+  b.classList.toggle('active', S.filtersOpen);
+  b.classList.toggle('on', n > 0);
+  put(b, icon('SlidersHorizontal', 18), n ? el('span', { class: 'badge' }, n) : null);
+}
+
+function toggleFilters() {
+  S.filtersOpen = !S.filtersOpen;
+  // Открыли фильтры в месте — «в этом месте» относится к нему.
+  if (S.filtersOpen && S.f.scope === 'all' && S.view.mode === 'place') S.f.place = S.view.place;
+  renderFilters();
+}
+
+/** Панель фильтров над списком. */
+function renderFilters() {
+  const box = $('filters');
+  renderFilterButton();
+  if (!box) return;
+  box.hidden = !S.filtersOpen;
+  if (!S.filtersOpen) return;
+  const f = S.f;
+  const set = (patch) => { Object.assign(S.f, patch); renderFilters(); renderList({ top: true }); };
+  const seg = (key, options) => el('div', { class: 'seg' }, options.map(([v, label]) => el('button', {
+    class: 'seg-btn' + (f[key] === v ? ' on' : ''), onClick: () => set({ [key]: v }),
+  }, label)));
+  const herePlace = f.place && S.items.get(f.place);
+  const row = (label, ...kids) => el('div', { class: 'frow' }, el('span', { class: 'flabel' }, label), ...kids);
+  put(box,
+    row('Где', seg('scope', [['all', 'Везде'], ...(herePlace ? [['here', `В «${herePlace.name}»`]] : [])])),
+    row('Что', seg('kind', [['any', 'Всё'], ['item', 'Вещи'], ['place', 'Места']])),
+    row('Срок', seg('exp', [['any', 'Любой'], ['bad', 'Просрочено'], ['soon', '≤ 30 дней'], ['has', 'Есть срок'], ['none', 'Без срока']])),
+    row('Фото', seg('photo', [['any', 'Любые'], ['yes', 'С фото'], ['no', 'Без фото']])),
+    S.tags.size ? row('Теги', el('div', { class: 'chips' }, [...S.tags.values()].map((t) => el('button', {
+      class: 'chip' + (f.tags.includes(t.id) ? ' on' : ''),
+      onClick: () => set({ tags: f.tags.includes(t.id) ? f.tags.filter((x) => x !== t.id) : [...f.tags, t.id] }),
+    }, el('span', { class: 'swatch', style: `background:${t.color}` }), t.name)))) : null,
+    row('Порядок', seg('sort', [['name', 'По названию'], ['exp', 'По сроку'], ['upd', 'Недавние']])),
+    el('div', { class: 'frow' },
+      el('span', { class: 'flabel' }),
+      el('button', { class: 'btn small', disabled: !filterCount() && f.sort === 'name', onClick: resetFilters }, 'Сбросить'),
+      el('button', { class: 'btn small', onClick: toggleFilters }, 'Скрыть')));
+}
+
 // ---------- Список ----------
 
 function currentList() {
-  const q = S.q.trim().toLowerCase();
-  if (q) {
-    const words = q.split(/\s+/);
-    const hits = [];
-    for (const [id, hay] of S.hay) if (words.every((w) => hay.includes(w))) hits.push(id);
-    // Совпадения в названии — выше.
-    const inName = new Map(hits.map((id) => [id, S.items.get(id).name.toLowerCase().includes(q)]));
-    hits.sort((a, b) => (inName.get(b) - inName.get(a)) || byName(a, b));
-    return { ids: hits, flat: true, title: `Поиск: ${S.q.trim()}` };
-  }
+  if (searching()) return searchList();
   const v = S.view;
   if (v.mode === 'all') {
     S.allSorted ??= [...S.items.keys()].sort(byName);
@@ -454,7 +588,7 @@ function renderList(opts = {}) {
   rowEls = new Map();
   if (!ids.length) {
     put(list, el('div', { class: 'empty' },
-      S.q ? 'Ничего не найдено.'
+      searching() ? 'Ничего не найдено. Измените запрос или фильтры.'
         : S.items.size === 0 ? 'Пока пусто. Нажмите «Добавить» или перенесите вещи из Home Organizer: Настройки → Импорт.'
           : v.mode === 'expiring' ? 'Ни у одной вещи не указан срок годности.'
             : 'Здесь ничего нет. «Добавить» положит новую вещь сюда.'));
@@ -866,6 +1000,7 @@ function renderDetail() {
       class: 'tbtn', disabled: c.busyAi, title: 'Заполнить название, срок годности и остальное по фото',
       onClick: () => runRecognize(c, true),
     }, icon('WandSparkles'), el('span', { class: 't' }, c.busyAi ? 'Распознаю…' : 'Распознать')) : null,
+    c.id ? el('button', { class: 'tbtn', title: 'Дублировать: копия рядом, с теми же полями, тегами и фото', onClick: () => duplicateItem(c) }, icon('Copy')) : null,
     c.id ? el('button', { class: 'tbtn', title: 'Перенести: откройте место и нажмите «Вставить»', onClick: () => startMove([c.id]) }, icon('FolderInput')) : null,
     c.id ? el('button', { class: 'tbtn', title: 'Удалить', onClick: confirmDelete }, icon('Trash2')) : null,
     el('button', { class: 'tbtn', title: 'Закрыть', onClick: () => { flushSave(); S.cur = null; S.sel = null; closeDetail(); renderDetail(); markSelected(); } }, icon('X')));
@@ -881,7 +1016,7 @@ function renderDetail() {
   const strip = el('div', { class: 'strip' },
     photos.map((p, i) => el('button', { class: i === S.photoIdx ? 'cur' : '', title: i === 0 ? 'Главное фото' : '', onClick: () => { S.photoIdx = i; renderDetail(); } },
       el('img', { src: purl('thumb', p.hash), alt: '', loading: 'lazy' }))),
-    isAndroid ? el('button', { class: 'add', title: 'Снять камерой', onClick: () => camInput.click() }, icon('Camera', 20)) : null,
+    isAndroid ? el('button', { class: 'add', title: 'Снять камерой (несколько фото подряд)', onClick: () => openCamera(() => camInput.click()) }, icon('Camera', 20)) : null,
     el('button', { class: 'add', title: 'Добавить фото из файла', onClick: () => fileInput.click() }, icon('ImagePlus', 20)),
     fileInput, camInput);
 
@@ -1026,7 +1161,20 @@ async function prepareImage(file) {
   return btoa(bin);
 }
 
-async function addPhotos(fileList) {
+/** Копия открытой вещи рядом с ней; копия сразу открывается для правки. */
+async function duplicateItem(c) {
+  if (!c?.id) return;
+  await flushSave();
+  try {
+    const id = await invoke('duplicate_item', { id: c.id });
+    await refresh();
+    await select(id);
+    toast('Создана копия — её можно менять', 'ok');
+  } catch (e) { toast(String(e), 'err'); }
+}
+
+/** opts.auto = false — не распознавать сразу (камера распознаёт один раз после съёмки). */
+async function addPhotos(fileList, opts = {}) {
   const files = [...(fileList || [])];
   const c = S.cur;
   if (!files.length || !c) return;
@@ -1053,7 +1201,7 @@ async function addPhotos(fileList) {
     if (S.cur === c) renderDetail();
     await refresh();
     // Новая вещь без названия или без срока — сразу распознаём, если это включено.
-    if (S.ai.auto && aiReady() && (unnamed || !c.expires)) runRecognize(c, false);
+    if (opts.auto !== false && S.ai.auto && aiReady() && (unnamed || !c.expires)) runRecognize(c, false);
   }
 }
 
@@ -1299,6 +1447,83 @@ function openLightbox(idx) {
   show();
 }
 
+// ---------- Камера ----------
+
+/**
+ * Съёмка прямо в программе: снимок → «Подтвердить и снять ещё», «Подтвердить и закончить»
+ * или «Переснять». Подтверждённые фото сразу добавляются к вещи. Распознавание — один раз,
+ * когда съёмка закончена. Если камера недоступна, открывается системная (одно фото).
+ */
+async function openCamera(fallback) {
+  const c = S.cur;
+  if (!c) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 2048 }, height: { ideal: 1536 } },
+      audio: false,
+    });
+  } catch (e) {
+    if (e?.name === 'NotAllowedError') toast('Нет доступа к камере: разрешите его программе в настройках Android. Пока открою системную камеру.', 'warn', 7000);
+    fallback();
+    return;
+  }
+  let added = 0;
+  let shot = null; // снимок, ждущий подтверждения (Blob)
+  const unnamed = !c.name.trim() || c.name === PLACEHOLDER;
+  const video = el('video', { autoplay: true, playsinline: true, muted: true });
+  video.srcObject = stream;
+  const still = el('img', { class: 'cam-still', alt: '' });
+  const count = el('div', { class: 'cam-count' });
+  const shutter = el('button', { class: 'cam-shutter', title: 'Снять', onClick: () => take() });
+  const keepBtn = el('button', { class: 'btn primary', onClick: () => confirm(true) }, icon('Check', 16), 'Подтвердить и снять ещё');
+  const doneBtn = el('button', { class: 'btn', onClick: () => confirm(false) }, 'Подтвердить и закончить');
+  const retakeBtn = el('button', { class: 'btn', onClick: () => retake() }, 'Переснять');
+  const review = el('div', { class: 'cam-review' }, retakeBtn, doneBtn, keepBtn);
+  const closeBtn = el('button', { class: 'tbtn cam-close', title: 'Закончить съёмку', onClick: () => close() }, icon('X', 22));
+  const box = el('div', { class: 'camera overlay-top' }, video, still, count, closeBtn, shutter, review);
+
+  const drawCount = () => { count.textContent = added ? `Добавлено фото: ${added}` : ''; };
+  const showReview = (on) => {
+    box.classList.toggle('reviewing', on);
+    if (!on && still.src) { URL.revokeObjectURL(still.src); still.removeAttribute('src'); }
+  };
+  async function take() {
+    if (!video.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    shot = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.92));
+    if (!shot) return;
+    still.src = URL.createObjectURL(shot);
+    showReview(true);
+  }
+  function retake() { shot = null; showReview(false); }
+  async function confirm(more) {
+    if (!shot) return;
+    const file = new File([shot], `camera-${Date.now()}.jpg`, { type: 'image/jpeg' });
+    shot = null;
+    keepBtn.disabled = doneBtn.disabled = retakeBtn.disabled = true;
+    await addPhotos([file], { auto: false });
+    keepBtn.disabled = doneBtn.disabled = retakeBtn.disabled = false;
+    added++;
+    drawCount();
+    showReview(false);
+    if (!more) close();
+  }
+  function close() {
+    stream.getTracks().forEach((t) => t.stop());
+    showReview(false);
+    box.remove();
+    // Распознаём один раз — по всем новым фото.
+    if (added && S.cur === c && S.ai.auto && aiReady() && (unnamed || !c.expires)) runRecognize(c, false);
+  }
+  box.closeOverlay = close;
+  document.body.append(box);
+  drawCount();
+}
+
 // ---------- Окна ----------
 
 function dialog(title, body, actions = [], cls = '') {
@@ -1373,7 +1598,8 @@ function openSettings() {
   const addrInput = el('input', { class: 'inp', placeholder: '192.168.1.10', inputmode: 'url' });
   const peersBox = el('div');
   const addrsBox = el('div', { class: 'hint mono' });
-  const importHint = el('div', { class: 'hint' }, 'Архив ce_com.miquelcms.homeorganizer.tar из резервной копии телефона или папка com.miquelcms.homeorganizer. Вещи, места, теги, сроки и фото переносятся; повторный импорт не создаёт копий.');
+  const importHint = el('div', { class: 'hint' }, 'Excel — таблица Find My Stuff или Best Inventory: вещи раскладываются по местам из столбца «Местоположение» («Кухня > Шкаф»), с тегами, сроками и фото из ячеек; что уже лежит там под тем же названием, повторно не добавляется. Экспорт сохраняет все вещи в такую же таблицу — её можно открыть в Excel или загрузить обратно.'
+    + (isAndroid ? '' : ' Home Organizer — архив ce_com.miquelcms.homeorganizer.tar из резервной копии телефона или папка приложения.'));
   const tagsBox = el('div');
   const aiKey = el('input', { class: 'inp mono', type: 'password', spellcheck: 'false', autocomplete: 'off' });
   const aiUrl = el('input', { class: 'inp mono', spellcheck: 'false', autocomplete: 'off', list: 'ai-url-list' });
@@ -1494,12 +1720,12 @@ function openSettings() {
     }) : [el('div', { class: 'hint' }, 'Тегов пока нет. Новый тег создаётся в карточке вещи.')]));
   };
 
-  const importBtn = el('button', { class: 'btn', onClick: () => runImport(false) }, icon('Download', 16), 'Из архива .tar…');
+  const importBtn = el('button', { class: 'btn', onClick: () => runImport(false) }, 'Архив .tar…');
   const importDirBtn = el('button', { class: 'btn', onClick: () => runImport(true) }, 'Из папки…');
   const runImport = async (dir) => {
     const path = await openDialog(dir ? { directory: true } : { filters: [{ name: 'Резервная копия Home Organizer', extensions: ['tar'] }], multiple: false });
     if (!path) return;
-    importBtn.disabled = importDirBtn.disabled = true;
+    busyIo(true);
     const un = await listen('import-progress', (e) => { importHint.textContent = e.payload; });
     try {
       const r = await invoke('import_homeorganizer', { path });
@@ -1512,7 +1738,55 @@ function openSettings() {
       toast(String(e), 'err', 6000);
     } finally {
       un();
-      importBtn.disabled = importDirBtn.disabled = false;
+      busyIo(false);
+    }
+  };
+
+  // Excel: импорт (Find My Stuff или Best Inventory) и экспорт всех вещей — на ПК и на телефоне.
+  const xlsxBtn = el('button', { class: 'btn', onClick: () => runXlsxImport() }, icon('Download', 16), 'Импорт из Excel…');
+  const exportBtn = el('button', { class: 'btn', onClick: () => runExport() }, icon('Upload', 16), 'Экспорт в Excel…');
+  const exportPhotos = el('input', { class: 'check', type: 'checkbox' });
+  exportPhotos.checked = lsGet('exportPhotos', true);
+  exportPhotos.addEventListener('change', () => lsSet('exportPhotos', exportPhotos.checked));
+  const ioButtons = () => [xlsxBtn, exportBtn, importBtn, importDirBtn];
+  const busyIo = (on) => { for (const b of ioButtons()) b.disabled = on; };
+  const runXlsxImport = async () => {
+    const path = await openDialog({ filters: [{ name: 'Таблица Excel', extensions: ['xlsx'] }], multiple: false });
+    if (!path) return;
+    busyIo(true);
+    const un = await listen('import-progress', (e) => { importHint.textContent = e.payload; });
+    try {
+      const r = await invoke('import_xlsx', { path });
+      importHint.textContent = `Готово: вещей ${r.items}, новых мест ${r.places}, тегов ${r.tags}, фото ${r.photos}.`
+        + (r.skipped ? ` Уже были, пропущены: ${r.skipped}.` : '');
+      toast(`Импортировано вещей: ${r.items}`);
+      await refresh();
+    } catch (e) {
+      importHint.textContent = String(e);
+      toast(String(e), 'err', 7000);
+    } finally {
+      un();
+      busyIo(false);
+    }
+  };
+  const runExport = async () => {
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+    let path = await saveDialog({ defaultPath: `best-inventory-${stamp}.xlsx`, filters: [{ name: 'Таблица Excel', extensions: ['xlsx'] }] });
+    if (!path) return;
+    if (!isAndroid && !/\.xlsx$/i.test(path)) path += '.xlsx';
+    busyIo(true);
+    const un = await listen('export-progress', (e) => { importHint.textContent = e.payload; });
+    try {
+      const n = await invoke('export_xlsx', { path, photos: exportPhotos.checked });
+      importHint.textContent = `Сохранено вещей: ${n}.`;
+      toast(`Экспорт готов: ${n} вещей`);
+    } catch (e) {
+      importHint.textContent = String(e);
+      toast(String(e), 'err', 7000);
+    } finally {
+      un();
+      busyIo(false);
     }
   };
 
@@ -1555,9 +1829,11 @@ function openSettings() {
               try { await invoke('add_peer', { addr: addrInput.value }); addrInput.value = ''; pollStatus(); } catch (e) { toast(String(e), 'err'); }
             } }, 'Добавить по адресу')),
           el('div', { class: 'hint' }, 'Если устройства не видят друг друга (гостевая сеть, запрет широковещания), добавьте адрес вручную. Windows при первом запуске спросит разрешение для сети — разрешите для частных сетей.')),
-    isAndroid ? null : el('div', { class: 'block' },
-      el('div', { class: 'section-label' }, 'Импорт из Home Organizer'),
-      el('div', { class: 'kv' }, importBtn, importDirBtn),
+    el('div', { class: 'block' },
+      el('div', { class: 'section-label' }, 'Импорт и экспорт'),
+      el('div', { class: 'kv wrap' }, xlsxBtn, exportBtn),
+      el('label', { class: 'kv check-row' }, exportPhotos, 'Экспорт с фото (до 3 на вещь)'),
+      isAndroid ? null : el('div', { class: 'kv wrap' }, el('span', { class: 'kv-label' }, 'Home Organizer:'), importBtn, importDirBtn),
       importHint),
     el('div', { class: 'block' },
       el('div', { class: 'section-label' }, 'Распознавание фото'),
@@ -1606,6 +1882,32 @@ function applyStatusBar() {
   try { window.BiAndroid?.setStatusBarHidden(!!lsGet('hideStatusBar', false)); } catch { /* старая сборка без моста */ }
 }
 
+/**
+ * Один шаг «Назад»: закрывает верхнее окно, карточку, выбор, поиск, боковую панель, затем
+ * возвращает к прошлому месту или разделу, затем поднимает на уровень выше.
+ * false — назад некуда: на Android программа тогда сворачивается.
+ */
+function backAction() {
+  const ov = topOverlay();
+  if (ov) { ov.closeOverlay?.(); return true; }
+  if (document.querySelector('.tag-editor input')) { put(document.querySelector('.tag-editor')); return true; }
+  if (document.body.classList.contains('detail-open') && narrowMq.matches) { closeDetail(); return true; }
+  if (document.body.classList.contains('side-open')) { document.body.classList.remove('side-open'); return true; }
+  if (S.picked.size) { clearPicks(); return true; }
+  if (S.filtersOpen) { toggleFilters(); return true; }
+  if (filterCount() || S.f.sort !== 'name') { resetFilters(); return true; }
+  if (S.q) { clearSearch(); return true; }
+  if (navStack.length) { go(navStack.pop(), false); return true; }
+  const v = S.view;
+  if (v.mode !== 'place') { go({}, false); return true; }
+  if (v.place) {
+    const up = S.items.get(v.place)?.parent_id;
+    go({ place: up && S.items.has(up) ? up : null }, false);
+    return true;
+  }
+  return false;
+}
+
 /** Вернуть фокус окну и списку после «Назад»: колесо мыши сразу листает список. */
 function refocus() {
   if (!isTauri || isAndroid) return;
@@ -1626,7 +1928,6 @@ async function start() {
   }
   if (lsGet('sideHidden', false)) document.body.classList.add('side-hidden');
   if (isAndroid) applyStatusBar();
-  history.replaceState({ view: S.view }, '');
   renderDetail();
   try { S.ai = await invoke('get_ai'); } catch { /* без настроек распознавания */ }
   await refresh();
@@ -1650,14 +1951,8 @@ async function start() {
   await listen('sync-status', (e) => { S.sync = e.payload; renderSyncButton(); settingsDlg?.drawStatus(); });
 
   // «Назад» (кнопка Android, мышь, Alt+←): сначала закрывает окно поверх, потом поднимается по местам.
-  window.addEventListener('popstate', (e) => {
-    const ov = topOverlay();
-    if (ov) { ov.closeOverlay?.(); history.pushState({ view: S.view }, ''); return; }
-    if (document.body.classList.contains('detail-open') && narrowMq.matches) { closeDetail(); history.pushState({ view: S.view }, ''); return; }
-    if (S.picked.size) { clearPicks(); history.pushState({ view: S.view }, ''); return; }
-    go(e.state?.view || {}, false);
-    refocus();
-  });
+  // «Назад»: кнопка Android (через MainActivity.kt) и боковая кнопка мыши на ПК.
+  window.biBack = backAction;
 
   $('list').addEventListener('scroll', () => listMore?.(), { passive: true });
   bindListPointer();
@@ -1670,7 +1965,7 @@ async function start() {
     window.addEventListener('mouseup', (e) => {
       if (!side(e)) return;
       e.preventDefault();
-      if (e.button === 3) history.back(); else history.forward();
+      if (e.button === 3) { backAction(); refocus(); }
     });
   }
 

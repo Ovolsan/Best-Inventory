@@ -3,6 +3,7 @@ pub mod local_ai;
 pub mod photos;
 pub mod store;
 pub mod sync;
+pub mod xlsx_io;
 
 use std::sync::Arc;
 use store::{ItemFull, ItemIn, PhotoRow, Res, Snapshot, S};
@@ -33,6 +34,11 @@ fn save_item(st: State<AppState>, item: ItemIn) -> Res<String> {
 fn move_item(st: State<AppState>, id: String, parent_id: Option<String>) -> Res<()> {
     st.core.db().move_item(&id, parent_id)?;
     Ok(())
+}
+
+#[tauri::command]
+fn duplicate_item(st: State<AppState>, id: String) -> Res<String> {
+    st.core.db().duplicate_item(&id)
 }
 
 #[tauri::command]
@@ -218,11 +224,53 @@ fn import_homeorganizer(app: tauri::AppHandle, st: State<'_, AppState>, path: St
     Ok(rep)
 }
 
+/// Путь из системного окна выбора файла: на ПК — обычный путь, на Android — content://-адрес.
+fn picked(path: &str) -> tauri_plugin_fs::FilePath {
+    use std::str::FromStr;
+    tauri_plugin_fs::FilePath::from_str(path).expect("FilePath::from_str не ошибается")
+}
+
+/// Импорт таблицы Excel (Find My Stuff или Best Inventory).
+#[tauri::command(async)]
+fn import_xlsx(app: tauri::AppHandle, st: State<'_, AppState>, path: String) -> Res<xlsx_io::ImportReport> {
+    use tauri_plugin_fs::FsExt;
+    let bytes = app.fs().read(picked(&path)).map_err(|e| format!("Не удалось открыть файл: {e}"))?;
+    let progress = |msg: String| {
+        let _ = app.emit("import-progress", msg);
+    };
+    xlsx_io::import(&st.core, &bytes, &progress)
+}
+
+/// Экспорт всех вещей в таблицу Excel по выбранному пути. Возвращает число вещей.
+#[tauri::command(async)]
+fn export_xlsx(app: tauri::AppHandle, st: State<'_, AppState>, path: String, photos: bool) -> Res<usize> {
+    use std::io::Write;
+    use tauri_plugin_fs::{FsExt, OpenOptions};
+    let progress = |msg: String| {
+        let _ = app.emit("export-progress", msg);
+    };
+    // Сначала во временный файл рядом с базой, затем копией в выбранное место (на Android — content://).
+    let tmp = st.core.dir.join("export-tmp.xlsx");
+    let res = (|| -> Res<usize> {
+        let n = xlsx_io::export(&st.core, photos, &tmp, &progress)?;
+        let mut opts = OpenOptions::new();
+        opts.read(false).write(true).create(true).truncate(true);
+        let mut f = app.fs().open(picked(&path), opts).map_err(|e| format!("Не удалось записать файл: {e}"))?;
+        let mut src = std::fs::File::open(&tmp).map_err(|e| e.to_string())?;
+        std::io::copy(&mut src, &mut f).map_err(|e| format!("Не удалось записать файл: {e}"))?;
+        f.flush().map_err(|e| format!("Не удалось записать файл: {e}"))?;
+        Ok(n)
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    res
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_fs::init());
     // На ПК окно открывается с прежними размером, положением и развёрнутостью.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
@@ -252,6 +300,7 @@ pub fn run() {
             save_item,
             move_item,
             delete_item,
+            duplicate_item,
             create_tag,
             update_tag,
             add_photo,
@@ -267,7 +316,9 @@ pub fn run() {
             get_ai,
             set_ai,
             lmstudio,
-            import_homeorganizer
+            import_homeorganizer,
+            import_xlsx,
+            export_xlsx
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить Best Inventory");

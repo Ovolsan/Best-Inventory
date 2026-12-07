@@ -73,6 +73,17 @@ class MainActivity : TauriActivity() {
     }
     ViewCompat.requestApplyInsets(webView)
 
+    // «Назад»: сначала спрашиваем программу (закрыть окно, карточку, вернуться к прошлому месту).
+    // Встроенный обработчик смотрит только историю страницы, а программа в неё почти не пишет —
+    // поэтому раньше «Назад» часто сразу закрывал программу. Если назад некуда — сворачиваемся.
+    onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        webView.evaluateJavascript("(function(){try{return !!(window.biBack&&window.biBack());}catch(e){return false;}})()") { handled ->
+          if (handled != "true") moveTaskToBack(true)
+        }
+      }
+    })
+
     // Мост для настройки в интерфейсе: window.BiAndroid.setStatusBarHidden(true/false).
     webView.addJavascriptInterface(object {
       @JavascriptInterface

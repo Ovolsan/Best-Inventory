@@ -4,6 +4,9 @@
     <!-- Поиск других устройств Best Inventory в Wi-Fi (широковещательные пакеты). -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Встроенная камера: съёмка нескольких фото подряд прямо в программе. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
