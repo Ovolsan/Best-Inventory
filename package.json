@@ -2,8 +2,8 @@
   "name": "best-inventory",
   "private": true,
   "version": "2026.12.7",
-  "releaseTag": "20261207",
-  "description": "Best Inventory — домашний инвентарь для Windows и Android с синхронизацией по локальной сети",
+  "releaseTag": "20261207-2",
+  "description": "Best Inventory вЂ” РґРѕРјР°С€РЅРёР№ РёРЅРІРµРЅС‚Р°СЂСЊ РґР»СЏ Windows Рё Android СЃ СЃРёРЅС…СЂРѕРЅРёР·Р°С†РёРµР№ РїРѕ Р»РѕРєР°Р»СЊРЅРѕР№ СЃРµС‚Рё",
   "type": "module",
   "scripts": {
     "dev": "vite",

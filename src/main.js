@@ -1598,7 +1598,7 @@ function openSettings() {
   const addrInput = el('input', { class: 'inp', placeholder: '192.168.1.10', inputmode: 'url' });
   const peersBox = el('div');
   const addrsBox = el('div', { class: 'hint mono' });
-  const importHint = el('div', { class: 'hint' }, 'Excel — таблица Find My Stuff или Best Inventory: вещи раскладываются по местам из столбца «Местоположение» («Кухня > Шкаф»), с тегами, сроками и фото из ячеек; что уже лежит там под тем же названием, повторно не добавляется. Экспорт сохраняет все вещи в такую же таблицу — её можно открыть в Excel или загрузить обратно.'
+  const importHint = el('div', { class: 'hint' }, 'Excel — таблица Find My Stuff или Best Inventory: вещи раскладываются по местам из столбца «Местоположение» («Кухня > Шкаф»), с тегами, сроками и фото из ячеек; что уже лежит там под тем же названием, повторно не добавляется. Экспорт сохраняет все вещи в таблицу Excel — все поля и все фото; её можно открыть в Excel или загрузить обратно.'
     + (isAndroid ? '' : ' Home Organizer — архив ce_com.miquelcms.homeorganizer.tar из резервной копии телефона или папка приложения.'));
   const tagsBox = el('div');
   const aiKey = el('input', { class: 'inp mono', type: 'password', spellcheck: 'false', autocomplete: 'off' });
@@ -1832,7 +1832,7 @@ function openSettings() {
     el('div', { class: 'block' },
       el('div', { class: 'section-label' }, 'Импорт и экспорт'),
       el('div', { class: 'kv wrap' }, xlsxBtn, exportBtn),
-      el('label', { class: 'kv check-row' }, exportPhotos, 'Экспорт с фото (до 3 на вещь)'),
+      el('label', { class: 'kv check-row' }, exportPhotos, 'Экспорт с фото (все фото каждой вещи)'),
       isAndroid ? null : el('div', { class: 'kv wrap' }, el('span', { class: 'kv-label' }, 'Home Organizer:'), importBtn, importDirBtn),
       importHint),
     el('div', { class: 'block' },

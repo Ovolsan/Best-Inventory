@@ -1,9 +1,9 @@
 //! Импорт и экспорт таблицы Excel (.xlsx).
 //!
-//! Формат как у Find My Stuff: «Название | Местоположение | Количество | Теги | Дата покупки |
-//! Дата истечения срока | Изображение 1..3», место — путь через « > » («Кухня > Шкаф»), фото —
-//! картинки в ячейках. Экспорт Best Inventory пишет те же столбцы и добавляет свои
-//! (единица, цена, гарантия, штрихкод, заметка), поэтому его можно загрузить обратно.
+//! Читает таблицы Find My Stuff («Название | Местоположение | Количество | Теги | Дата покупки |
+//! Дата истечения срока | Изображение 1..3») и свои. Столбцы узнаются по заголовкам, порядок не важен;
+//! место — путь через « > » («Кухня > Шкаф»), фото — картинки в ячейках строки, сколько бы их ни было.
+//! Экспорт пишет все поля вещи и затем все её фото («Изображение 1, 2, …»), его можно загрузить обратно.
 //!
 //! Импорт кладёт вещи в «Дом» по их путям. Места ищутся по названию у того же родителя, а если их
 //! нет — создаются. Вещь, которая уже лежит там под тем же названием, второй раз не добавляется.
@@ -259,6 +259,10 @@ pub fn import(core: &Core, bytes: &[u8], progress: &dyn Fn(String)) -> Res<Impor
     let mut rep = ImportReport::default();
     // Что уже есть: (родитель, название в нижнем регистре) → id.
     let mut known: HashMap<(String, String), String> = HashMap::new();
+    // Сколько вещей с таким названием уже лежало в этом месте до импорта — столько строк файла
+    // с тем же названием и местом пропускается; остальные (одинаковые вещи в одной коробке) создаются.
+    let mut before: HashMap<(String, String), usize> = HashMap::new();
+    let mut seen: HashMap<(String, String), usize> = HashMap::new();
     {
         let db = core.db();
         let mut st = db.conn.prepare("SELECT id, COALESCE(parent_id,''), name FROM items WHERE del=0").s()?;
@@ -268,7 +272,9 @@ pub fn import(core: &Core, bytes: &[u8], progress: &dyn Fn(String)) -> Res<Impor
             .collect::<Result<Vec<_>, _>>()
             .s()?;
         for (id, p, n) in list {
-            known.entry((p, n.trim().to_lowercase())).or_insert(id);
+            let key = (p, n.trim().to_lowercase());
+            *before.entry(key.clone()).or_default() += 1;
+            known.entry(key).or_insert(id);
         }
     }
     let mut tag_ids: HashMap<String, String> =
@@ -289,7 +295,8 @@ pub fn import(core: &Core, bytes: &[u8], progress: &dyn Fn(String)) -> Res<Impor
         // Место: путь «Кухня > Шкаф», каждое звено ищем или создаём.
         let mut parent = String::new();
         let path = cell(Col::Place).map(text_of).unwrap_or_default();
-        for part in path.split(['>', '›', '/', '\\']).map(str::trim).filter(|p| !p.is_empty()) {
+        // Только « > » (и «›»): косая черта бывает в названиях мест.
+        for part in path.split(['>', '›']).map(str::trim).filter(|p| !p.is_empty()) {
             let key = (parent.clone(), part.to_lowercase());
             parent = match known.get(&key) {
                 Some(id) => id.clone(),
@@ -333,15 +340,21 @@ pub fn import(core: &Core, bytes: &[u8], progress: &dyn Fn(String)) -> Res<Impor
             }
         }
         let key = (parent.clone(), name.to_lowercase());
-        let existing = known.get(&key).cloned();
-        if let Some(id) = &existing {
-            if !bare.remove(id) {
-                rep.skipped += 1;
-                continue;
-            }
-            // Место создано по пути раньше своей строки — теперь его строка: дополняем.
+        let n_seen = {
+            let n = seen.entry(key.clone()).or_default();
+            *n += 1;
+            *n
+        };
+        // Место, созданное по пути раньше своей строки, — теперь пришла его строка: дополняем его.
+        let fill = known.get(&key).filter(|id| bare.contains(*id)).cloned();
+        if let Some(id) = &fill {
+            bare.remove(id);
             rep.places = rep.places.saturating_sub(1);
+        } else if n_seen <= before.get(&key).copied().unwrap_or(0) {
+            rep.skipped += 1;
+            continue;
         }
+        let existing = fill;
         let price = cell(Col::Price).and_then(num_of);
         let item = ItemIn {
             id: existing.clone(),
@@ -358,7 +371,7 @@ pub fn import(core: &Core, bytes: &[u8], progress: &dyn Fn(String)) -> Res<Impor
             tags,
         };
         let id = core.db().save_item(item)?;
-        known.insert(key, id.clone());
+        known.entry(key).or_insert(id.clone());
         rep.items += 1;
         // Фото этой строки (строка листа = top + 1 + i, считая с нуля).
         let sheet_row = top + 1 + i as u32;
@@ -471,17 +484,28 @@ pub fn export(core: &Core, with_photos: bool, out: &std::path::Path, progress: &
     let head = Format::new().set_bold();
     let date = Format::new().set_num_format("dd.mm.yyyy");
     let wrap = Format::new().set_text_wrap().set_align(rust_xlsxwriter::FormatAlign::Top);
-    let headers = [
-        "Название", "Местоположение", "Количество", "Теги", "Дата покупки", "Дата истечения срока",
-        "Изображение 1", "Изображение 2", "Изображение 3", "Единица", "Цена", "Гарантия до", "Штрихкод", "Заметка",
+    // Сначала поля вещи, затем фото — все, сколько есть: «Изображение 1, 2, …» по самой большой вещи.
+    const FIELDS: [(&str, f64); 11] = [
+        ("Название", 36.0), ("Местоположение", 36.0), ("Количество", 11.0), ("Единица", 9.0), ("Теги", 18.0),
+        ("Дата покупки", 13.0), ("Дата истечения срока", 13.0), ("Гарантия до", 13.0), ("Цена", 10.0),
+        ("Штрихкод", 16.0), ("Заметка", 40.0),
     ];
-    for (c, h) in headers.iter().enumerate() {
+    let first_img = FIELDS.len() as u16;
+    let max_photos = if with_photos {
+        sorted.iter().map(|(o, _)| item_photos.get(&o.id).map_or(0, |v| v.len())).max().unwrap_or(0)
+    } else {
+        0
+    };
+    for (c, (h, w)) in FIELDS.iter().enumerate() {
         ws.write_with_format(0, c as u16, *h, &head).map_err(x)?;
-    }
-    for (c, w) in [36.0, 36.0, 11.0, 18.0, 13.0, 13.0, 22.0, 22.0, 22.0, 9.0, 10.0, 13.0, 16.0, 40.0].iter().enumerate() {
         ws.set_column_width(c as u16, *w).map_err(x)?;
     }
-    ws.set_freeze_panes(1, 0).map_err(x)?;
+    for k in 0..max_photos {
+        let c = first_img + k as u16;
+        ws.write_with_format(0, c, format!("Изображение {}", k + 1), &head).map_err(x)?;
+        ws.set_column_width(c, 22.0).map_err(x)?;
+    }
+    ws.set_freeze_panes(1, 1).map_err(x)?;
     let total = sorted.len();
     for (i, (o, path)) in sorted.iter().enumerate() {
         let r = (i + 1) as u32;
@@ -491,38 +515,38 @@ pub fn export(core: &Core, with_photos: bool, out: &std::path::Path, progress: &
         ws.write_with_format(r, 0, &o.name, &wrap).map_err(x)?;
         ws.write_with_format(r, 1, path, &wrap).map_err(x)?;
         ws.write(r, 2, o.qty).map_err(x)?;
+        if !o.unit.is_empty() {
+            ws.write(r, 3, &o.unit).map_err(x)?;
+        }
         let tags: Vec<&str> = item_tags.get(&o.id).into_iter().flatten().filter_map(|t| tag_names.get(t).map(|s| s.as_str())).collect();
         if !tags.is_empty() {
-            ws.write(r, 3, tags.join(", ")).map_err(x)?;
+            ws.write(r, 4, tags.join(", ")).map_err(x)?;
         }
-        for (c, d) in [(4u16, &o.bought), (5, &o.expires), (11, &o.warranty)] {
+        for (c, d) in [(5u16, &o.bought), (6, &o.expires), (7, &o.warranty)] {
             if let Ok(dt) = ExcelDateTime::parse_from_str(d) {
                 ws.write_datetime_with_format(r, c, &dt, &date).map_err(x)?;
             }
         }
-        if !o.unit.is_empty() {
-            ws.write(r, 9, &o.unit).map_err(x)?;
-        }
         if let Some(p) = o.price {
-            ws.write(r, 10, p).map_err(x)?;
+            ws.write(r, 8, p).map_err(x)?;
         }
         if !o.barcode.is_empty() {
-            ws.write_string(r, 12, &o.barcode).map_err(x)?;
+            ws.write_string(r, 9, &o.barcode).map_err(x)?;
         }
         if !o.note.is_empty() {
-            ws.write_with_format(r, 13, &o.note, &wrap).map_err(x)?;
+            ws.write_with_format(r, 10, &o.note, &wrap).map_err(x)?;
         }
         if with_photos {
-            let mut any = false;
-            for (k, h) in item_photos.get(&o.id).into_iter().flatten().take(3).enumerate() {
+            let mut col = first_img;
+            for h in item_photos.get(&o.id).into_iter().flatten() {
                 let Ok(b) = std::fs::read(photos::path(&core.dir, h)) else { continue };
                 let Some(small) = shrink(&b) else { continue };
                 let Ok(img) = Image::new_from_buffer(&small) else { continue };
-                if !any {
+                if col == first_img {
                     ws.set_row_height_pixels(r, 150).map_err(x)?;
-                    any = true;
                 }
-                ws.insert_image_fit_to_cell(r, 6 + k as u16, &img, true).map_err(x)?;
+                ws.insert_image_fit_to_cell(r, col, &img, true).map_err(x)?;
+                col += 1;
             }
         }
     }

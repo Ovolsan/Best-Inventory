@@ -26,7 +26,11 @@ fn summary(core: &store::Core) -> Vec<String> {
             r.get::<_, String>(3)?,
             r.get::<_, String>(4)?,
             r.get::<_, i64>(5)?,
-            r.get::<_, Option<String>>(6)?.unwrap_or_default()
+            {
+                let mut t: Vec<String> = r.get::<_, Option<String>>(6)?.unwrap_or_default().split(',').map(String::from).collect();
+                t.sort();
+                t.join(",")
+            }
         ))
     })
     .unwrap()
