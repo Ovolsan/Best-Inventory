@@ -11,6 +11,7 @@ import {
   House, ArrowUp, Star, Download, Boxes, Check, WandSparkles, CheckCheck, ClipboardPaste, Upload, SlidersHorizontal,
 } from 'lucide';
 import { recognize, aiError, lmstudioModels, openrouterFreeVision } from './ai.js';
+import { DEFAULT_PROMPT } from './recognize-core.js';
 import { checkForUpdates, versionLabel, APP_VERSION, autoCheck, setAutoCheck } from './updater.js';
 
 const ICONS = {
@@ -118,7 +119,7 @@ const S = {
   open: new Set(lsGet('open', [])),
   sync: null,
   // Распознавание фото: поставщик, ключи (хранятся только на этом устройстве), «сразу после нового фото».
-  ai: { provider: 'gemini', keys: {}, models: {}, lmstudio_url: '', auto: true },
+  ai: { provider: 'gemini', keys: {}, models: {}, lmstudio_url: '', prompt: '', auto: true },
 };
 // Выделение нескольких вещей (Ctrl, Shift, удержание на телефоне) и перенос «вырезать → вставить».
 S.picked = new Set(); // выбранные вещи
@@ -1238,6 +1239,7 @@ async function runRecognize(c, explicit) {
       key: aiKeyOf(),
       model: aiModelOf(),
       lmstudioUrl: S.ai.lmstudio_url,
+      prompt: S.ai.prompt,
       urls: c.photos.map((p) => purl('full', p.hash)),
       onWait: (status, sec) => { if (S.cur === c) setState(status === 429 ? `лимит, жду ${sec} с` : `сервер занят, жду ${sec} с`); },
       examples: nameExamples(c),
@@ -1679,6 +1681,36 @@ function openSettings() {
     } catch (e) { toast(String(e), 'err'); }
   };
   aiAuto.addEventListener('change', () => saveAi());
+
+  // Инструкция для модели: своя или стандартная. Совпадает со стандартной — храним пусто,
+  // чтобы улучшения стандартной в новых версиях доходили и до вас.
+  const promptBox = el('textarea', { class: 'inp mono prompt-box', rows: 12, spellcheck: 'false' });
+  const promptState = el('span', { class: 'hint' });
+  const drawPrompt = () => {
+    promptBox.value = S.ai.prompt || DEFAULT_PROMPT;
+    promptState.textContent = S.ai.prompt ? 'Сейчас: свой промпт' : 'Сейчас: стандартный промпт';
+  };
+  const savePrompt = async (text) => {
+    const t = text.trim();
+    S.ai = { ...S.ai, prompt: t === DEFAULT_PROMPT.trim() ? '' : t };
+    try {
+      await invoke('set_ai', { settings: S.ai });
+      drawPrompt();
+      toast(S.ai.prompt ? 'Свой промпт сохранён' : 'Стандартный промпт', 'info');
+    } catch (e) { toast(String(e), 'err'); }
+  };
+  drawPrompt();
+  const promptBlock = el('details', { class: 'prompt' },
+    el('summary', {}, 'Промпт — инструкция для модели'),
+    promptBox,
+    el('div', { class: 'kv wrap' },
+      el('button', { class: 'btn small', onClick: () => savePrompt(promptBox.value) }, 'Сохранить промпт'),
+      el('button', { class: 'btn small', onClick: () => savePrompt('') }, 'Вернуть стандартный'),
+      promptState),
+    el('div', { class: 'hint' }, 'Что и как распознавать: стиль названий, правила для сроков, что писать в заметку. '
+      + 'К запросу программа сама добавляет сегодняшнюю дату, место вещи, примеры ваших названий и список тегов, '
+      + 'а ответ всегда приходит в одном виде (название, срок, штрихкод, количество, теги, заметка). '
+      + 'Действует для всех сервисов; хранится только на этом устройстве.'));
   drawAi();
 
   const drawStatus = () => {
@@ -1840,7 +1872,8 @@ function openSettings() {
       aiSeg,
       aiFields,
       el('label', { class: 'kv check-row' }, aiAuto, 'Распознавать сразу после нового фото, если нет названия или срока'),
-      aiHint),
+      aiHint,
+      promptBlock),
     el('div', { class: 'block' }, el('div', { class: 'section-label' }, 'Поля карточки'), fieldsBox,
       el('div', { class: 'hint' }, 'Снятые поля не показываются в карточке на этом устройстве; записанные в них значения сохраняются.')),
     el('div', { class: 'block' }, el('div', { class: 'section-label' }, 'Обновления'),
@@ -1953,6 +1986,25 @@ async function start() {
   // «Назад» (кнопка Android, мышь, Alt+←): сначала закрывает окно поверх, потом поднимается по местам.
   // «Назад»: кнопка Android (через MainActivity.kt) и боковая кнопка мыши на ПК.
   window.biBack = backAction;
+
+  // Android: клавиатура (свайп по пробелу) двигает курсор «стрелками». Стрелка у края текста, которую
+  // поле уже не использует, WebView считает переходом к соседней кнопке — фокус уходит из поля,
+  // клавиатура закрывается и печатать (в том числе после смены языка) нельзя. Оставляем такие стрелки полю.
+  if (isAndroid) {
+    document.addEventListener('keydown', (e) => {
+      const t = e.target;
+      if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) return;
+      if (t instanceof HTMLInputElement && !['text', 'search', 'password', 'url', 'email', 'tel', ''].includes(t.type)) return;
+      const len = t.value.length;
+      const atStart = t.selectionStart === 0 && t.selectionEnd === 0;
+      const atEnd = t.selectionStart === len && t.selectionEnd === len;
+      const single = t instanceof HTMLInputElement;
+      if ((e.key === 'ArrowLeft' && atStart) || (e.key === 'ArrowRight' && atEnd)
+        || (e.key === 'ArrowUp' && (single || atStart)) || (e.key === 'ArrowDown' && (single || atEnd))) {
+        e.preventDefault();
+      }
+    }, true);
+  }
 
   $('list').addEventListener('scroll', () => listMore?.(), { passive: true });
   bindListPointer();

@@ -66,23 +66,24 @@ export function aiError(e) {
  * @param {string[]} p.examples примеры названий из инвентаря
  * @param {string[]} p.tags    имена существующих тегов
  * @param {string} p.place     где лежит вещь
+ * @param {string} [p.prompt]  своя инструкция для модели; пусто — стандартная
  * @param {(status:number, seconds:number)=>void} [p.onWait] сервер занят — ждём и повторяем
  */
-export async function recognize({ provider, key, model, lmstudioUrl, urls, examples, tags, place, onWait }) {
+export async function recognize({ provider, key, model, lmstudioUrl, urls, examples, tags, place, onWait, prompt }) {
   const data = await Promise.all(urls.slice(0, MAX_PHOTOS).map(loadForModel));
   const images = data.map((d) => ({ media_type: 'image/jpeg', data: d }));
   if (provider === 'claude') {
     const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 1 });
-    return askClaude({ client, images, examples, tags, place });
+    return askClaude({ client, images, examples, tags, place, prompt });
   }
   if (provider === 'lmstudio') {
     const post = async (body) => invoke('lmstudio', { base: lmstudioUrl || '', path: '/v1/chat/completions', body })
       .then((r) => ({ status: r.status, text: r.body }));
-    return askOpenAI({ provider, key: '', model, post, images, examples, tags, place, onWait });
+    return askOpenAI({ provider, key: '', model, post, images, examples, tags, place, onWait, prompt });
   }
-  if (OPENAI_COMPAT[provider]) return askOpenAI({ provider, key, model, images, examples, tags, place, onWait });
+  if (OPENAI_COMPAT[provider]) return askOpenAI({ provider, key, model, images, examples, tags, place, onWait, prompt });
   const ai = new GoogleGenAI({ apiKey: key, ...GEMINI_OPTIONS });
-  return askGemini({ ai, images, examples, tags, place, onWait });
+  return askGemini({ ai, images, examples, tags, place, onWait, prompt });
 }
 
 /** Модели, загруженные в LM Studio (id для поля «Модель»). Бросает ошибку, если сервер не отвечает. */

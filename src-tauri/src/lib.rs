@@ -154,6 +154,9 @@ struct AiSettings {
     models: std::collections::BTreeMap<String, String>,
     /// Адрес LM Studio: на ПК — localhost, на телефоне — адрес ПК в сети.
     lmstudio_url: String,
+    /// Своя инструкция для модели; пусто — стандартная (DEFAULT_PROMPT в src/recognize-core.js).
+    #[serde(default)]
+    prompt: String,
     auto: bool,
 }
 
@@ -183,6 +186,7 @@ fn get_ai(st: State<AppState>) -> Res<AiSettings> {
         keys,
         models,
         lmstudio_url: db.meta("ai_lmstudio_url")?.unwrap_or_default(),
+        prompt: db.meta("ai_prompt")?.unwrap_or_default(),
         auto: db.meta("ai_auto")?.map(|v| v != "0").unwrap_or(true),
     })
 }
@@ -201,6 +205,7 @@ fn set_ai(st: State<AppState>, settings: AiSettings) -> Res<()> {
         }
     }
     db.set_meta("ai_lmstudio_url", settings.lmstudio_url.trim())?;
+    db.set_meta("ai_prompt", settings.prompt.trim())?;
     db.set_meta("ai_auto", if settings.auto { "1" } else { "0" })
 }
 

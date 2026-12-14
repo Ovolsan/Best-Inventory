@@ -45,7 +45,8 @@ function jsonOf(text) {
   return t.slice(a, b + 1);
 }
 
-const SYSTEM = `Ты помогаешь вести домашний инвентарь. По фотографиям одной вещи определи, что это, и прочитай с упаковки срок годности.
+/** Стандартная инструкция для модели. Пользователь может заменить её своей в настройках. */
+export const DEFAULT_PROMPT = `Ты помогаешь вести домашний инвентарь. По фотографиям одной вещи определи, что это, и прочитай с упаковки срок годности.
 
 Название: короткое и узнаваемое, как человек подписал бы коробку: вид вещи, марка и размер, если они важны («Рисова крупа 500 г», «Кабель HDMI 2 м», «Аспирин 100 мг»). Пиши на том же языке и в том же стиле, что и примеры названий из этого инвентаря, которые даны в запросе.
 
@@ -57,6 +58,8 @@ const SYSTEM = `Ты помогаешь вести домашний инвент
 Числа вроде 12/03/26 читай как день/месяц/год, если на упаковке не указано иное.
 
 Если на фото несколько разных вещей, описывай главную, ту, что крупнее и в центре.`;
+/** Своя инструкция, если задана, иначе стандартная. */
+const systemOf = (prompt) => (prompt && prompt.trim()) || DEFAULT_PROMPT;
 
 function contextText({ examples, tags, place }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -114,7 +117,7 @@ async function withRetry(fn, onWait) {
 }
 
 /** Gemini через официальный SDK Google (@google/genai). `ai` — экземпляр GoogleGenAI. */
-export async function askGemini({ ai, model = GEMINI_MODEL, images, examples, tags, place, onWait }) {
+export async function askGemini({ ai, model = GEMINI_MODEL, images, examples, tags, place, onWait, prompt }) {
   needImages(images);
   const response = await withRetry(() => ai.models.generateContent({
     model,
@@ -126,7 +129,7 @@ export async function askGemini({ ai, model = GEMINI_MODEL, images, examples, ta
       ],
     }],
     config: {
-      systemInstruction: SYSTEM,
+      systemInstruction: systemOf(prompt),
       responseMimeType: 'application/json',
       responseJsonSchema: z.toJSONSchema(Result),
     },
@@ -141,7 +144,7 @@ export async function askGemini({ ai, model = GEMINI_MODEL, images, examples, ta
 }
 
 /** Claude через официальный SDK Anthropic. `client` — экземпляр Anthropic. */
-export async function askClaude({ client, images, examples, tags, place }) {
+export async function askClaude({ client, images, examples, tags, place, prompt }) {
   needImages(images);
   const response = await client.beta.messages.create({
     model: CLAUDE_MODEL,
@@ -150,7 +153,7 @@ export async function askClaude({ client, images, examples, tags, place }) {
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: 'medium', format: zodOutputFormat(Result) },
-    system: SYSTEM,
+    system: systemOf(prompt),
     messages: [{
       role: 'user',
       content: [
@@ -231,7 +234,7 @@ const JSON_HINT = 'Ответь только одним JSON-объектом б
  * (для LM Studio программа отправляет его через Rust, иначе — fetchPost).
  * Если модель не умеет строгую JSON-схему, запрос повторяется с режимом json_object, затем без режима.
  */
-export async function askOpenAI({ provider, key, model, post, images, examples, tags, place, onWait }) {
+export async function askOpenAI({ provider, key, model, post, images, examples, tags, place, onWait, prompt }) {
   needImages(images);
   const p = OPENAI_COMPAT[provider];
   model = model || p.model;
@@ -251,7 +254,7 @@ export async function askOpenAI({ provider, key, model, post, images, examples, 
     const text = contextText({ examples, tags, place }) + (fmt?.type === 'json_schema' ? '' : `\n\n${JSON_HINT}`);
     const body = {
       model,
-      messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [...pics, { type: 'text', text }] }],
+      messages: [{ role: 'system', content: systemOf(prompt) }, { role: 'user', content: [...pics, { type: 'text', text }] }],
       temperature: 0.2,
       ...(fmt ? { response_format: fmt } : {}),
     };

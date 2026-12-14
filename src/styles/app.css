@@ -360,3 +360,8 @@ textarea.inp { height: auto; min-height: 64px; padding: 6px 8px; resize: vertica
 .filters .seg { margin: 0; flex-wrap: wrap; }
 .filters .seg-btn { height: 26px; padding: 0 10px; }
 .filters .chips { flex: 1; min-width: 0; }
+
+/* Промпт для распознавания: раскрывающийся блок с полем на всю ширину. */
+details.prompt { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+details.prompt > summary { cursor: pointer; font-size: 12.5px; color: var(--dialog-text); padding: 2px 0; }
+.prompt-box { width: 100%; min-height: 220px; font-size: 12.5px; line-height: 1.45; margin: 6px 0 2px; }

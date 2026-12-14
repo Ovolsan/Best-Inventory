@@ -1,8 +1,8 @@
 {
   "name": "best-inventory",
   "private": true,
-  "version": "2026.12.7",
-  "releaseTag": "20261207-2",
+  "version": "2026.12.14",
+  "releaseTag": "20261214",
   "description": "Best Inventory вЂ” РґРѕРјР°С€РЅРёР№ РёРЅРІРµРЅС‚Р°СЂСЊ РґР»СЏ Windows Рё Android СЃ СЃРёРЅС…СЂРѕРЅРёР·Р°С†РёРµР№ РїРѕ Р»РѕРєР°Р»СЊРЅРѕР№ СЃРµС‚Рё",
   "type": "module",
   "scripts": {

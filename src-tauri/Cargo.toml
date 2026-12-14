@@ -1,6 +1,6 @@
 [package]
 name = "best-inventory"
-version = "2026.12.7"
+version = "2026.12.14"
 description = "Best Inventory — домашний инвентарь с синхронизацией по локальной сети"
 edition = "2021"
 
